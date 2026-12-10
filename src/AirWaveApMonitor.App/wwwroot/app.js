@@ -23,7 +23,7 @@ const state = {
   scope: {data:null,dirty:false,revision:0,baseVersion:null,baselineDirty:false,baselineRevision:0,baselineBase:null},
   token: null, tokenPromise: null, diagnosticIdentity: null, lastDashboardRead: null
 };
-const gates = { dashboard: createRequestGate(), incidents: createRequestGate(), runs: createRequestGate(), detail: createRequestGate(), settings: createRequestGate(), scope: createRequestGate(), health: createRequestGate() };
+const gates = { exportCsv: createRequestGate(), dashboard: createRequestGate(), incidents: createRequestGate(), runs: createRequestGate(), detail: createRequestGate(), settings: createRequestGate(), scope: createRequestGate(), health: createRequestGate() };
 let searchTimer, incidentSearchTimer;
 
 function el(tag, className, text) {
@@ -108,7 +108,7 @@ function navigate(view, focus = true) {
   if (state.view !== view) {
     if (state.view === "operations") operations?.leave();
     if (state.view === "enrichment") enrichment?.leave();
-    gates.dashboard.invalidate(); gates.incidents.invalidate(); gates.runs.invalidate(); gates.detail.invalidate(); state.dashboardLoading = false;
+    gates.exportCsv.invalidate(); gates.dashboard.invalidate(); gates.incidents.invalidate(); gates.runs.invalidate(); gates.detail.invalidate(); state.dashboardLoading = false;
   }
   state.view = view;
   document.querySelectorAll("[data-screen]").forEach(node => { node.hidden = node.dataset.screen !== view; });
@@ -633,19 +633,21 @@ function renderDiagnostic(report) {
   const notes = byId("diagnostic-notes"); notes.replaceChildren(); [...(report.errors || []).map(error => error.safeMessage),...(report.verificationNotes || []),...(report.proxyRouteHint?.startsWith("system-") ? ["프록시 경로는 .NET 기본 선택값을 나타내며 실제 네트워크 경유 성공을 보증하지 않습니다. Windows/PAC 및 수집기 실행 계정을 확인하세요."] : [])].forEach(text => notes.append(el("li","",text)));
 }
 async function exportCsv() {
-  if (!state.snapshot || state.dashboardLoading || state.exportBusy) return;
-  const selection = selectionOf(state.snapshot), query = dashboardQuery(state.filters,selection,true);
+  if (state.view !== "dashboard" || !state.snapshot || state.dashboardLoading || state.exportBusy) return;
+  const selection = selectionOf(state.snapshot), ticket = gates.exportCsv.begin();
   state.exportBusy = true; updateControls();
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(),30000);
   try {
+    const query = dashboardQuery(state.filters,selection,true);
     const response = await fetch(`/api/export.csv?${query}`,{credentials:"same-origin",cache:"no-store",signal:controller.signal});
     if (!response.ok) { let payload; try { payload = await response.json(); } catch { payload = null; } throw new ApiError(response,payload); }
     if (response.headers.get("X-AirWave-Run-Id") !== String(selection.runId) || response.headers.get("X-AirWave-Scope-Version") !== String(selection.scopeVersion)) throw new Error("내보내기 응답의 기준 회차·범위가 일치하지 않습니다.");
     const blob = await response.blob();
+    if (!gates.exportCsv.isCurrent(ticket)) return;
     if (!state.snapshot || dashboardQuery(state.filters,selectionOf(state.snapshot),true).toString() !== query.toString()) throw new Error("내보내는 동안 조회 조건이 바뀌었습니다. 현재 조건에서 다시 내보내세요.");
     const url = URL.createObjectURL(blob), anchor = el("a"); anchor.href = url; anchor.download = `airwave-${state.mode === "demo" ? "demo" : "live"}-run-${selection.runId}.csv`; document.body.append(anchor); anchor.click(); anchor.remove(); setTimeout(() => URL.revokeObjectURL(url),1000);
     setMessage(`회차 ${selection.runId} · 범위 ${selection.scopeVersion}의 필터 결과 전체 ${response.headers.get("X-AirWave-Row-Count") || "미확인"}행을 내보냈습니다. 화면 페이지 제한은 적용하지 않았습니다.`);
-  } catch (error) { setMessage(error.name === "AbortError" ? "CSV 조회 시간이 초과되었습니다. 다시 시도하세요." : error.message,true); }
+  } catch (error) { if (gates.exportCsv.isCurrent(ticket)) setMessage(error.name === "AbortError" ? "CSV 조회 시간이 초과되었습니다. 다시 시도하세요." : error.message,true); }
   finally { clearTimeout(timer); state.exportBusy = false; updateControls(); }
 }
 
