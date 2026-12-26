@@ -21,10 +21,10 @@ const source=(await readFile(new URL('../../src/AirWaveApMonitor.App/wwwroot/app
 const html=await readFile(new URL('../../src/AirWaveApMonitor.App/wwwroot/index.html',import.meta.url),'utf8');
 const ids=new Set([...html.matchAll(/id="([^"]+)"/g)].map(match=>match[1]));
 const functions=source.split('\ndocument.querySelectorAll("[data-view]")')[0].replace(/^import .*;$/gm,'');
-function app(transport=async()=>{throw Error('Unexpected network request');}){
-  const nodes=new Map(),document={getElementById(id){if(!ids.has(id))throw Error('Missing rendered HTML element: '+id);if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);},createElement:tag=>new Node(tag),querySelectorAll:()=>[],addEventListener:()=>{}};
-  const context={...ui,summarizeCollectionWarnings,document,Node,URL,URLSearchParams,AbortController,setTimeout,clearTimeout,transport,createOperationsController:()=>({}),createEnrichmentController:()=>({})};
-  runInNewContext(`${functions}\napi=transport;globalThis.subject={state,dateText,loadIncidents,loadRuns,loadDashboard,applyPeriod:(...args)=>applyPeriod(...args),loadScope:(...args)=>loadScope(...args),saveScope:(...args)=>saveScope(...args),confirmBaseline:(...args)=>confirmBaseline(...args),scopeDraftChanged:(...args)=>scopeDraftChanged(...args),applySettings,renderDiagnostic};`,context);
+function app(transport=async()=>{throw Error('Unexpected network request');}, extra={}){
+  const nodes=new Map(),document={body:new Node("body"),getElementById(id){if(!ids.has(id))throw Error('Missing rendered HTML element: '+id);if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);},createElement:tag=>new Node(tag),querySelectorAll:()=>[],addEventListener:()=>{}};
+  const context={...ui,summarizeCollectionWarnings,document,Node,URL,URLSearchParams,AbortController,setTimeout,clearTimeout,transport,createOperationsController:()=>({}),createEnrichmentController:()=>({}),...extra};
+  runInNewContext(`${functions}\napi=transport;globalThis.subject={state,dateText,navigate,exportCsv,loadIncidents,loadRuns,loadDashboard,applyPeriod:(...args)=>applyPeriod(...args),loadScope:(...args)=>loadScope(...args),saveScope:(...args)=>saveScope(...args),confirmBaseline:(...args)=>confirmBaseline(...args),scopeDraftChanged:(...args)=>scopeDraftChanged(...args),applySettings,renderDiagnostic};`,context);
   return {...context.subject,nodes,document,bind(){const rest=source.slice(source.indexOf('\ndocument.querySelectorAll("[data-view]")')).split('\nupdateControls();\nvoid loadDashboard')[0];runInNewContext(rest,context);}};
 }
 const selection={datasetId:'demo',runId:17,scopeVersion:3,startedAtUtc:'2026-11-15T00:00:00Z',finalizedAtUtc:'2026-11-15T00:05:00Z'};
@@ -57,6 +57,37 @@ function editPin(x, sha256, hours="24") {
   fingerprint.listeners.input();
 }
 const cases=[
+  ...['late-success','late-error','return','current'].map(scenario => [
+    'Dashboard CSV navigation and response ownership: ' + scenario, async () => {
+      let release, fail, started, downloads = 0;
+      const reading = new Promise(resolve => { started = resolve; });
+      const body = new Promise((resolve,reject) => { release = resolve; fail = reject; });
+      const x = app(undefined, {
+        fetch: async () => ({
+          ok: true,
+          headers: {get: key => ({'X-AirWave-Run-Id':'17','X-AirWave-Scope-Version':'3'})[key]},
+          blob: () => { started(); return body; }
+        }),
+        URL: { createObjectURL: () => 'blob:demo', revokeObjectURL() {} }
+      });
+      const create = x.document.createElement;
+      x.document.createElement = tag => Object.assign(create(tag), {
+        click() { if (tag === 'a') downloads++; }, remove() {}
+      });
+      x.state.snapshot = {...selection,rows:[],totalRows:0};
+      const pending = x.exportCsv();
+      await Promise.race([reading, pending.then(() => { throw Error('CSV request never read the body'); })]);
+      if (scenario !== 'current') x.navigate('settings');
+      if (scenario === 'return') x.navigate('dashboard');
+      const errorBanner = x.document.getElementById('global-error');
+      errorBanner.textContent = 'new screen';
+      if (scenario === 'late-error') fail(new Error('stale export')); else release({});
+      await pending;
+      assert.equal(x.state.exportBusy,false);
+      assert.equal(downloads,scenario === 'current' ? 1 : 0);
+      if (scenario !== 'current') assert.equal(errorBanner.textContent,'new screen');
+    }
+  ]),
   ['Integrated AP console starts with attention APs, and collection kinds filter the unified list before paging',async()=>{
     const calls=[];const x=app(async url=>{calls.push(new URL(url,'http://localhost'));return runs({});});
     assert.equal(x.state.filters.filter,'NeedsAttention');
@@ -66,7 +97,7 @@ const cases=[
     x.state.runs.kind='connectionpower'; await x.loadRuns();
     assert.equal(calls.at(-1).searchParams.get('enrichmentOnly'),'true');
   }],
-  ['Dashboard never selects an arbitrary AP and a Down row opens its exact incident',async()=>{
+  ['Dashboard never selects an arbitrary AP and a Down row opens status with its exact incident retained',async()=>{
     const row={apId:'a',sourceApId:'one',currentState:'Down',openIncidentId:'case-a',device:{name:'A'},location:{}};
     const requests=[];const snap={...selection,summary:{targetCount:1,confirmedDown:1,unknown:0},outcome:'Succeeded',rows:[row],totalRows:1};
     const x=app(async url=>{requests.push(url);if(url.startsWith('/api/dashboard'))return snap;throw Error('detail stopped at test boundary');});
@@ -74,7 +105,7 @@ const cases=[
     assert.equal(x.state.selectedApId,null);assert.equal(requests.length,1);
     const rowButton=x.document.getElementById('ap-table').firstChild.firstChild;
     await rowButton.listeners.click();
-    assert.equal(x.state.selectedApId,'a');assert.equal(x.state.apTab,'incident');assert.equal(x.state.apIncidentId,'case-a');
+    assert.equal(x.state.selectedApId,'a');assert.equal(x.state.apTab,'status');assert.equal(x.state.apIncidentId,'case-a');
     snap.rows=[{...row,apId:'b'}];await x.loadDashboard(true);
     assert.equal(x.state.selectedApId,null);
   }],
