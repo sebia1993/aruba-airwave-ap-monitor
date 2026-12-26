@@ -1,4 +1,4 @@
-# AirWave HTTPS·프록시 연결 장애 진단 (v0.1.2)
+# AirWave HTTPS·프록시 연결 장애 진단 (v0.1.2부터)
 
 이 안내는 사내 Windows 11에서 수집 시작 시 `TLS 보안 연결 실패 / HTTP_STATUS=미수신`이 나타나는 경우에 사용한다.
 실환경 AirWave·프록시·인증서는 개발 환경에서 검증하지 않았다.

@@ -49,15 +49,25 @@ jobs:
       - name: Frontend syntax and state behavior
         run: |
           node --check src/AirWaveApMonitor.App/wwwroot/app.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --check src/AirWaveApMonitor.App/wwwroot/ui-state.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --check src/AirWaveApMonitor.App/wwwroot/operations.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --check src/AirWaveApMonitor.App/wwwroot/enrichment.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/Frontend/ui-state.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/Frontend/operations.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/Frontend/operations-dom.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/Frontend/enrichment.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/Frontend/enrichment-dom.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/Frontend/requirements-ui.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Restore
         run: dotnet restore AirWaveApMonitor.slnx
       - name: Build

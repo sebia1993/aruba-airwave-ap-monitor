@@ -1,6 +1,14 @@
 # Windows 배포본과 미병합 변경 검토
 
-2026-12-26 기준 스냅샷입니다. [현재 열린 PR](https://github.com/sebia1993/aruba-airwave-ap-monitor/pulls)에서 아래 커밋 이후의 수정과 검토 결과를 확인하세요.
+## v0.1.3 정식판 범위
+
+정식 v0.1.2에 [#12](https://github.com/sebia1993/aruba-airwave-ap-monitor/pull/12)의 AP 현황 CSV 수정과 네 가지 회귀 시험만 이식했습니다. 현황을 떠난 뒤 도착하는 다운로드와 오류, 다시 돌아왔을 때의 이전 응답을 무시하고 같은 화면에서 진행한 정상 다운로드는 유지합니다. 화면 변경 코드는 #10의 `2c56864`와 동일합니다. #12의 기반인 #9와 그 선행 변경은 포함하지 않았습니다.
+
+[정식판 v0.1.3 배포 페이지](https://github.com/sebia1993/aruba-airwave-ap-monitor/releases/tag/v0.1.3)에서 실제 Windows 검증 기록과 ZIP의 SHA-256을 확인하세요. 배포 전에는 [최신 정식판](https://github.com/sebia1993/aruba-airwave-ap-monitor/releases/latest)을 사용하세요.
+
+## 이전 배포본과 PR 검토 기록
+
+아래는 v0.1.3 이식 전 2026-12-26 기준 스냅샷입니다. [현재 열린 PR](https://github.com/sebia1993/aruba-airwave-ap-monitor/pulls)에서 아래 커밋 이후의 수정과 검토 결과를 확인하세요.
 
 ## 배포 파일 확인
 
