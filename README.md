@@ -6,8 +6,11 @@
 
 | 용도 | 다운로드 | 주요 변경 |
 | --- | --- | --- |
-| 정식판 | [v0.1.2 Windows x64 ZIP](https://github.com/sebia1993/aruba-airwave-ap-monitor/releases/download/v0.1.2/AirWaveAPMonitor-v0.1.2-win-x64.zip) | TLS 오류 원인과 프록시 경로를 구분하고 통신 실패를 AP 0대로 표시하는 문제를 수정했습니다. |
+| 정식판 | [v0.1.3 Windows x64 ZIP](https://github.com/sebia1993/aruba-airwave-ap-monitor/releases/download/v0.1.3/AirWaveAPMonitor-v0.1.3-win-x64.zip) | AP 현황에서 다른 화면으로 이동하면 이전 CSV 요청이 뒤늦게 다운로드되거나 새 화면에 오류를 표시하지 않습니다. |
+| 이전 정식판 | [v0.1.2 Windows x64 ZIP](https://github.com/sebia1993/aruba-airwave-ap-monitor/releases/download/v0.1.2/AirWaveAPMonitor-v0.1.2-win-x64.zip) | TLS 오류 원인과 프록시 경로를 구분하고 통신 실패를 AP 0대로 표시하는 문제를 수정했습니다. |
 | 검증용 프리뷰 | [v0.1.3-preview.9 Windows x64 ZIP](https://github.com/sebia1993/aruba-airwave-ap-monitor/releases/download/v0.1.3-preview.9/AirWaveAPMonitor-v0.1.3-preview.9-win-x64.zip) | 안전 진단 JSON과 실행 버전 조회를 시험할 수 있습니다. |
+
+**v0.1.3은 정식 v0.1.2의 CSV 수정판입니다.** 프리뷰의 인증서 지문 설정·진단 JSON과 개발 브랜치의 AP별 이력 개선은 이번 정식판에 포함되지 않습니다. 프리뷰 데이터를 정식판에서 그대로 사용할 수 있는지는 검증하지 않았습니다. [업데이트와 백업 안내](docs/guides/UPDATE_AND_RECOVERY.md)를 확인하세요.
 
 실행 중인 버전을 종료한 뒤 ZIP 전체를 새 폴더에 풀고 최상위 **`AirWaveAPMonitor.exe`** 를 실행하세요. 기본 브라우저가 열립니다. `app/`은 앱, `tools/`는 관리 도구, `docs/`는 안내, `metadata/`는 버전과 체크섬입니다.
 

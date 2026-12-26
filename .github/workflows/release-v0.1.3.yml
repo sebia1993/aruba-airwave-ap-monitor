@@ -1,0 +1,94 @@
+name: Publish v0.1.3 from verified Windows build
+
+on:
+  workflow_run:
+    workflows: ["Windows verification"]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: publish-airwave-v0.1.3
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_branch == 'main' &&
+          github.event.workflow_run.path == '.github/workflows/windows-ci.yml' &&
+          github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERIFIED_SHA: ${{ github.event.workflow_run.head_sha }}
+      VERIFIED_RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Download only the verified Windows ZIP and checksum
+        run: |
+          mkdir verified
+          gh run download "$VERIFIED_RUN" --repo "$GH_REPO" --name windows-core-package --dir verified
+
+      - name: Verify release scope, source and ZIP before publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          tag=v0.1.3
+          [[ "$VERIFIED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          # A pre-release such as v0.1.3-preview.9 is a different tag.
+          refs="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          releases="$(gh api "repos/$GH_REPO/releases" --paginate --jq '.[].tag_name')"
+          if grep -Fxq "refs/tags/$tag" <<< "$refs" || grep -Fxq "$tag" <<< "$releases"; then
+            echo "$tag is already reserved or published. No overwrite."
+            exit 0
+          fi
+          archives=(verified/*.zip)
+          [[ "${#archives[@]}" -eq 1 ]] || { echo "Expected exactly one verified ZIP"; exit 1; }
+          archive="${archives[0]}"
+          checksum_file="${archive}.sha256"
+          [[ -f "$checksum_file" ]] || { echo "Missing CI checksum"; exit 1; }
+          expected="$(awk 'NR==1 {print $1}' "$checksum_file")"
+          actual="$(sha256sum "$archive" | awk '{print $1}')"
+          [[ "$expected" == "$actual" ]] || { echo "CI ZIP checksum mismatch"; exit 1; }
+
+          unzip -tq "$archive"
+          manifest="$(unzip -p "$archive" metadata/VERSION.json)"
+          jq -se --arg sha "$VERIFIED_SHA" '
+            length == 1 and (.[0] |
+              .version == "0.1.3" and .stage == "core-monitoring" and .rid == "win-x64" and
+              .source_commit == $sha and .working_tree_dirty == false and .onsite_verified == false)
+          ' <<< "$manifest" >/dev/null || { echo "CI ZIP version/source mismatch"; exit 1; }
+          output="AirWaveAPMonitor-$tag-win-x64.zip"
+          cp "$archive" "$output"
+          cat > release-notes.md <<'NOTES'
+          ## Aruba AirWave AP Monitor v0.1.3
+
+          정식 v0.1.2에서 AP 현황의 CSV 응답 처리를 수정했습니다.
+
+          - AP 현황을 떠나면 이전 요청에서 뒤늦게 도착한 CSV 다운로드와 오류를 무시합니다.
+          - 현황으로 돌아왔다면 필요한 회차와 필터를 확인하고 다시 내보내세요.
+          - 인증 설정과 수집 방식, DB 구조는 정식 v0.1.2와 같습니다. 프리뷰의 인증서 지문 설정, 진단 JSON과 개발 중인 AP별 이력 개선은 포함하지 않습니다.
+
+          기존 수집기를 종료하고 백업한 뒤 ZIP 전체를 새 폴더에 풀어 최상위 `AirWaveAPMonitor.exe`를 실행하세요. 실제 AirWave 연결과 사내 Windows 운영 환경은 별도 확인 대상입니다.
+
+          NOTES
+          printf '[Windows 검증 기록](https://github.com/%s/actions/runs/%s) · 소스 `%s`\n\nZIP SHA-256 `%s`\n' \
+            "$GH_REPO" "$VERIFIED_RUN" "$VERIFIED_SHA" "$actual" >> release-notes.md
+
+          current_sha="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "$current_sha" != "$VERIFIED_SHA" ]]; then
+            echo "Main moved since the verified run. Release skipped."
+            exit 0
+          fi
+          gh release create "$tag" "$output" \
+            --repo "$GH_REPO" \
+            --target "$VERIFIED_SHA" \
+            --title "v0.1.3 — AP 현황 화면 이동 후 CSV 응답 처리 수정" \
+            --notes-file release-notes.md \
+            --latest

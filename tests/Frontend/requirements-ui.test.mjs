@@ -20,10 +20,10 @@ const source=(await readFile(new URL('../../src/AirWaveApMonitor.App/wwwroot/app
 const html=await readFile(new URL('../../src/AirWaveApMonitor.App/wwwroot/index.html',import.meta.url),'utf8');
 const ids=new Set([...html.matchAll(/id="([^"]+)"/g)].map(match=>match[1]));
 const functions=source.split('\ndocument.querySelectorAll("[data-view]")')[0].replace(/^import .*;$/gm,'');
-function app(transport=async()=>{throw Error('Unexpected network request');}){
-  const nodes=new Map(),document={getElementById(id){if(!ids.has(id))throw Error('Missing rendered HTML element: '+id);if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);},createElement:tag=>new Node(tag),querySelectorAll:()=>[],addEventListener:()=>{}};
-  const context={...ui,document,Node,URLSearchParams,AbortController,setTimeout,clearTimeout,transport,createOperationsController:()=>({}),createEnrichmentController:()=>({})};
-  runInNewContext(`${functions}\napi=transport;globalThis.subject={state,dateText,loadIncidents,loadRuns,loadDashboard,applyPeriod:(...args)=>applyPeriod(...args),loadScope:(...args)=>loadScope(...args),saveScope:(...args)=>saveScope(...args),confirmBaseline:(...args)=>confirmBaseline(...args),scopeDraftChanged:(...args)=>scopeDraftChanged(...args),applySettings,renderDiagnostic};`,context);
+function app(transport=async()=>{throw Error('Unexpected network request');}, extra={}){
+  const nodes=new Map(),document={body:new Node("body"),getElementById(id){if(!ids.has(id))throw Error('Missing rendered HTML element: '+id);if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);},createElement:tag=>new Node(tag),querySelectorAll:()=>[],addEventListener:()=>{}};
+  const context={...ui,document,Node,URLSearchParams,AbortController,setTimeout,clearTimeout,transport,createOperationsController:()=>({}),createEnrichmentController:()=>({}),...extra};
+  runInNewContext(`${functions}\napi=transport;globalThis.subject={state,dateText,navigate,exportCsv,loadIncidents,loadRuns,loadDashboard,applyPeriod:(...args)=>applyPeriod(...args),loadScope:(...args)=>loadScope(...args),saveScope:(...args)=>saveScope(...args),confirmBaseline:(...args)=>confirmBaseline(...args),scopeDraftChanged:(...args)=>scopeDraftChanged(...args),applySettings,renderDiagnostic};`,context);
   return {...context.subject,nodes,document,bind(){const rest=source.slice(source.indexOf('\ndocument.querySelectorAll("[data-view]")')).split('\nupdateControls();\nvoid loadDashboard')[0];runInNewContext(rest,context);}};
 }
 const selection={datasetId:'demo',runId:17,scopeVersion:3,startedAtUtc:'2026-11-15T00:00:00Z',finalizedAtUtc:'2026-11-15T00:05:00Z'};
@@ -33,6 +33,37 @@ const settings=config=>({mode:'demo',profile:{datasetId:'demo',origin:'https://d
 const scopeView=(config=1)=>({profile:{...settings(config).profile,monitoringScope:null,scopeRevisions:[],baselineStatus:'Unverified'},knownTargets:[{sourceApId:'ap-1',name:'first',ipAddress:null,lastValidRunId:11},{sourceApId:'ap-2',name:'second',ipAddress:null,lastValidRunId:11}],comparisonRun:{runId:10+config,configurationVersion:config,scopeVersion:config,targetCount:2,outcome:'Succeeded',baselineStatus:'Unverified',sourceApIds:['ap-1','ap-2']}});
 const flush=async()=>{for(let i=0;i<6;i++)await new Promise(resolve=>setTimeout(resolve,0));};
 const cases=[
+  ...['late-success','late-error','return','current'].map(scenario => [
+    'Dashboard CSV navigation and response ownership: ' + scenario, async () => {
+      let release, fail, started, downloads = 0;
+      const reading = new Promise(resolve => { started = resolve; });
+      const body = new Promise((resolve,reject) => { release = resolve; fail = reject; });
+      const x = app(undefined, {
+        fetch: async () => ({
+          ok: true,
+          headers: {get: key => ({'X-AirWave-Run-Id':'17','X-AirWave-Scope-Version':'3'})[key]},
+          blob: () => { started(); return body; }
+        }),
+        URL: { createObjectURL: () => 'blob:demo', revokeObjectURL() {} }
+      });
+      const create = x.document.createElement;
+      x.document.createElement = tag => Object.assign(create(tag), {
+        click() { if (tag === 'a') downloads++; }, remove() {}
+      });
+      x.state.snapshot = {...selection,rows:[],totalRows:0};
+      const pending = x.exportCsv();
+      await Promise.race([reading, pending.then(() => { throw Error('CSV request never read the body'); })]);
+      if (scenario !== 'current') x.navigate('settings');
+      if (scenario === 'return') x.navigate('dashboard');
+      const errorBanner = x.document.getElementById('global-error');
+      errorBanner.textContent = 'new screen';
+      if (scenario === 'late-error') fail(new Error('stale export')); else release({});
+      await pending;
+      assert.equal(x.state.exportBusy,false);
+      assert.equal(downloads,scenario === 'current' ? 1 : 0);
+      if (scenario !== 'current') assert.equal(errorBanner.textContent,'new screen');
+    }
+  ]),
   ['TLS diagnostics show safe specific cause, proxy hint and no credential material',async()=>{
     const x=app();x.state.mode='live';
     x.renderDiagnostic({
